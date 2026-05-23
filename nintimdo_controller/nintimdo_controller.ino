@@ -45,15 +45,15 @@ static int16_t dpad_to_hat() {
 // ---------------------------------------------------------------------------
 // Volume key handling. Sends KEY_MEDIA_VOLUME_INC / DEC on press, then
 // auto-repeats while held (initial 400ms delay, 120ms repeat).
+//
+// Stored as parallel arrays rather than a struct - Arduino auto-generates
+// function prototypes at the top of the .ino, and a struct used in a
+// signature would be referenced before its declaration.
 // ---------------------------------------------------------------------------
-struct VolKey {
-  uint8_t  bid;       // button id
-  uint16_t key;       // media key code
-  bool     active;    // currently in our "held" state
-  uint32_t next_fire; // when to next send a press (for repeat)
-};
-static VolKey vol_up   = { BID_VOL_UP, KEY_MEDIA_VOLUME_INC, false, 0 };
-static VolKey vol_down = { BID_VOL_DN, KEY_MEDIA_VOLUME_DEC, false, 0 };
+static const uint8_t  VOL_BID[2]   = { BID_VOL_UP, BID_VOL_DN };
+static const uint16_t VOL_KEY[2]   = { KEY_MEDIA_VOLUME_INC, KEY_MEDIA_VOLUME_DEC };
+static bool           vol_active[2]    = { false, false };
+static uint32_t       vol_next_fire[2] = { 0, 0 };
 
 static void send_media(uint16_t key) {
   // Teensy keyboard media keys are "press-then-release in one call".
@@ -61,22 +61,22 @@ static void send_media(uint16_t key) {
   Keyboard.release(key);
 }
 
-static void update_vol_key(VolKey& v, uint32_t now) {
-  bool held = buttons_pressed(v.bid);
-  if (held && !v.active) {
-    // Just pressed
-    send_media(v.key);
-    v.active = true;
-    v.next_fire = now + VOL_REPEAT_INITIAL_MS;
-  } else if (held && v.active) {
+static void update_vol_key(uint8_t i, uint32_t now) {
+  bool held = buttons_pressed(VOL_BID[i]);
+  if (held && !vol_active[i]) {
+    // Just pressed.
+    send_media(VOL_KEY[i]);
+    vol_active[i]    = true;
+    vol_next_fire[i] = now + VOL_REPEAT_INITIAL_MS;
+  } else if (held && vol_active[i]) {
     // Held - repeat?
-    if ((int32_t)(now - v.next_fire) >= 0) {
-      send_media(v.key);
-      v.next_fire = now + VOL_REPEAT_RATE_MS;
+    if ((int32_t)(now - vol_next_fire[i]) >= 0) {
+      send_media(VOL_KEY[i]);
+      vol_next_fire[i] = now + VOL_REPEAT_RATE_MS;
     }
-  } else if (!held && v.active) {
-    // Released
-    v.active = false;
+  } else if (!held && vol_active[i]) {
+    // Released.
+    vol_active[i] = false;
   }
 }
 
@@ -132,8 +132,8 @@ void loop() {
   buttons_update();
 
   // 2. Volume media keys (edge + repeat)
-  update_vol_key(vol_up,   now);
-  update_vol_key(vol_down, now);
+  update_vol_key(0, now);  // VOL_UP
+  update_vol_key(1, now);  // VOL_DN
 
   // 3. Build + send HID report
   update_joystick();
